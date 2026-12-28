@@ -1,0 +1,2920 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="pillowfort:mobile-ready" content="any">
+  <title>เรือน้ำมนต์ปราบผี</title>
+
+  
+  <script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/", "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"}}</script>
+
+  <style>
+    :root {
+      --gold-100: #fff6cf;
+      --gold-300: #ffd66b;
+      --gold-500: #f2a93b;
+      --gold-700: #b86b18;
+      --dusk-bg: #1c1230;
+      --panel-bg: rgba(24, 15, 42, 0.78);
+      --panel-border: rgba(255, 214, 107, 0.45);
+      --danger: #ff5c6c;
+      --font-thai: 'Noto Sans Thai', 'Sarabun', 'Prompt', 'Kanit', 'Leelawadee UI', 'Tahoma', system-ui, -apple-system, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--dusk-bg);
+      font-family: var(--font-thai);
+      color: #fff8eb;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    /* Custom golden reticle (desktop fine pointer only) */
+    #reticle {
+      position: fixed;
+      width: 40px;
+      height: 40px;
+      margin-left: -20px;
+      margin-top: -20px;
+      pointer-events: none;
+      z-index: 15;
+      opacity: 0;
+      transition: transform 0.07s ease-out, opacity 0.15s ease;
+      display: none;
+    }
+    @media (pointer: fine) {
+      #reticle.visible {
+        display: block;
+        opacity: 0.92;
+      }
+    }
+    #reticle.firing {
+      transform: scale(0.8);
+    }
+
+    /* Damage red vignette */
+    #damage-flash {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 12;
+      background: radial-gradient(circle at center, transparent 42%, rgba(255, 52, 74, 0.65) 100%);
+      opacity: 0;
+      transition: opacity 0.12s ease-out;
+    }
+    #damage-flash.active {
+      opacity: 1;
+    }
+
+    /* Floating score popups layer */
+    #float-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 14;
+      overflow: hidden;
+    }
+    .float-text {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      font-weight: 800;
+      font-size: 20px;
+      color: var(--gold-100);
+      text-shadow: 0 2px 0 #7b3e08, 0 0 12px rgba(255, 200, 70, 0.9);
+      white-space: nowrap;
+      animation: floatUp 0.78s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+    }
+    .float-text.damage {
+      color: #ffd0d5;
+      text-shadow: 0 2px 0 #7e0d1c, 0 0 12px rgba(255, 70, 90, 0.9);
+    }
+    @keyframes floatUp {
+      0% { opacity: 0; transform: translate(-50%, -20%) scale(0.75); }
+      18% { opacity: 1; transform: translate(-50%, -60%) scale(1.12); }
+      100% { opacity: 0; transform: translate(-50%, -175%) scale(0.95); }
+    }
+
+    .tap-ring {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      margin-left: -22px;
+      margin-top: -22px;
+      border-radius: 50%;
+      border: 3px solid var(--gold-300);
+      box-shadow: 0 0 12px rgba(255, 214, 107, 0.85);
+      animation: tapPulse 0.36s ease-out forwards;
+    }
+    @keyframes tapPulse {
+      0% { transform: scale(0.45); opacity: 1; }
+      100% { transform: scale(1.45); opacity: 0; }
+    }
+
+    /* HUD Layer */
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+      padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    #hud.visible {
+      display: flex;
+    }
+
+    .hud-top {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: start;
+      gap: 10px;
+      width: 100%;
+    }
+
+    .hud-group-left {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+    .hud-group-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .hud-group-right {
+      display: flex;
+      justify-content: flex-end;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .hud-pill {
+      background: var(--panel-bg);
+      border: 1.5px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 7px 13px;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 4px 16px rgba(10, 4, 24, 0.45);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hearts-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .heart-icon {
+      width: 22px;
+      height: 22px;
+      transition: transform 0.2s ease, opacity 0.2s ease, filter 0.2s ease;
+    }
+    .heart-icon.lost {
+      opacity: 0.26;
+      filter: grayscale(1);
+      transform: scale(0.84);
+    }
+    .heart-icon.pulse {
+      animation: heartPop 0.35s ease;
+    }
+    @keyframes heartPop {
+      0% { transform: scale(1.3); }
+      100% { transform: scale(1); }
+    }
+
+    .stage-badge {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gold-300);
+      letter-spacing: 0.02em;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+      background: rgba(24, 15, 42, 0.66);
+      border: 1px solid rgba(255, 214, 107, 0.32);
+      border-radius: 10px;
+      padding: 3px 10px;
+    }
+
+    .timer-pill {
+      flex-direction: column;
+      gap: 4px;
+      min-width: 112px;
+      padding: 6px 14px;
+      text-align: center;
+    }
+    .timer-value {
+      font-size: 20px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.05;
+      color: var(--gold-100);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+    }
+    .timer-bar-bg {
+      width: 96px;
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.16);
+      overflow: hidden;
+    }
+    .timer-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #ff9944, #ffe175);
+      border-radius: 99px;
+      transition: width 0.15s linear;
+    }
+
+    .score-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      line-height: 1.1;
+    }
+    .score-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--gold-300);
+      opacity: 0.92;
+    }
+    .score-value {
+      font-size: 20px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+    }
+
+    .icon-btn {
+      pointer-events: auto;
+      min-width: 44px;
+      min-height: 44px;
+      border-radius: 12px;
+      border: 1.5px solid var(--panel-border);
+      background: var(--panel-bg);
+      color: var(--gold-100);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 4px 14px rgba(10, 4, 24, 0.45);
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .icon-btn:hover {
+      background: rgba(54, 33, 86, 0.88);
+      border-color: var(--gold-300);
+    }
+    .icon-btn:active {
+      transform: scale(0.94);
+    }
+
+    #combo-banner {
+      align-self: center;
+      margin-top: 6px;
+      padding: 4px 14px;
+      border-radius: 99px;
+      background: linear-gradient(135deg, rgba(242, 169, 59, 0.92), rgba(255, 118, 64, 0.92));
+      color: #2b1102;
+      font-weight: 900;
+      font-size: 15px;
+      box-shadow: 0 4px 16px rgba(255, 174, 56, 0.55);
+      opacity: 0;
+      transform: translateY(-6px) scale(0.9);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    #combo-banner.show {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    #wave-toast {
+      align-self: center;
+      margin-bottom: 12px;
+      padding: 6px 18px;
+      border-radius: 99px;
+      background: rgba(28, 16, 48, 0.84);
+      border: 1.5px solid rgba(255, 214, 107, 0.6);
+      color: var(--gold-100);
+      font-weight: 700;
+      font-size: 15px;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    #wave-toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Overlay Screens (Start & Game Over / Victory) */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom));
+      background: radial-gradient(circle at 50% 38%, rgba(44, 20, 66, 0.42), rgba(14, 8, 28, 0.78));
+      backdrop-filter: blur(4px);
+      transition: opacity 0.25s ease;
+    }
+    .overlay.hidden {
+      display: none;
+    }
+
+    .card {
+      width: min(460px, 94vw);
+      max-height: 92dvh;
+      overflow-y: auto;
+      background: linear-gradient(170deg, rgba(36, 20, 62, 0.94) 0%, rgba(20, 12, 38, 0.96) 100%);
+      border: 2px solid rgba(255, 214, 107, 0.58);
+      border-radius: 22px;
+      padding: 24px 22px 22px;
+      text-align: center;
+      box-shadow: 0 18px 50px rgba(6, 2, 16, 0.72), inset 0 1px 0 rgba(255, 240, 190, 0.28);
+      position: relative;
+    }
+
+    .card-top-bar {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 3;
+    }
+
+    .lotus-emblem {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 8px;
+      display: block;
+      filter: drop-shadow(0 0 12px rgba(255, 200, 74, 0.75));
+    }
+
+    .game-title {
+      margin: 0 0 6px;
+      padding: 0 48px;
+      font-size: clamp(28px, 6vw, 40px);
+      font-weight: 900;
+      line-height: 1.15;
+      background: linear-gradient(180deg, #fffbe2 0%, #ffd56b 52%, #f0952b 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+    }
+
+    .game-subtitle {
+      margin: 0 0 16px;
+      padding: 0 18px;
+      font-size: 15px;
+      line-height: 1.45;
+      color: #f3dfca;
+    }
+
+    .stage-picker {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .stage-chip {
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      border: 1.5px solid rgba(255, 214, 107, 0.35);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f8e9d2;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .stage-chip.active {
+      background: rgba(255, 198, 72, 0.22);
+      border-color: var(--gold-300);
+      color: var(--gold-100);
+      box-shadow: 0 0 14px rgba(255, 198, 72, 0.32);
+    }
+
+    .tips-box {
+      background: rgba(12, 7, 24, 0.52);
+      border: 1px solid rgba(255, 214, 107, 0.24);
+      border-radius: 14px;
+      padding: 11px 14px;
+      margin-bottom: 18px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #f2e2ce;
+      text-align: left;
+    }
+    .tips-box strong {
+      color: var(--gold-300);
+    }
+
+    .btn-primary {
+      width: 100%;
+      min-height: 50px;
+      padding: 12px 20px;
+      border: none;
+      border-radius: 14px;
+      background: linear-gradient(180deg, #ffe285 0%, #f3a634 62%, #d17415 100%);
+      color: #2c1103;
+      font-family: inherit;
+      font-size: 19px;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(242, 169, 59, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+    .btn-primary:hover {
+      filter: brightness(1.06);
+    }
+    .btn-primary:active {
+      transform: scale(0.97);
+    }
+    .btn-primary:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+
+    .btn-secondary {
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 18px;
+      border: 1.5px solid rgba(255, 214, 107, 0.48);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--gold-100);
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+    .btn-secondary:hover {
+      background: rgba(255, 214, 107, 0.16);
+    }
+    .btn-secondary:active {
+      transform: scale(0.97);
+    }
+
+    .btn-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin: 14px 0 6px;
+    }
+    .stat-tile {
+      background: rgba(12, 7, 24, 0.56);
+      border: 1px solid rgba(255, 214, 107, 0.25);
+      border-radius: 12px;
+      padding: 10px 8px;
+    }
+    .stat-tile-label {
+      font-size: 12px;
+      color: #d8c2a6;
+      margin-bottom: 2px;
+    }
+    .stat-tile-value {
+      font-size: 21px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--gold-100);
+    }
+
+    .highscore-line {
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--gold-300);
+      opacity: 0.92;
+    }
+
+    /* Mobile adjustments */
+    @media (max-width: 600px) {
+      #hud {
+        padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+      }
+      .hud-pill {
+        padding: 5px 9px;
+        border-radius: 11px;
+        gap: 5px;
+      }
+      .heart-icon {
+        width: 18px;
+        height: 18px;
+      }
+      .timer-pill {
+        min-width: 84px;
+        padding: 5px 10px;
+      }
+      .timer-value {
+        font-size: 16px;
+      }
+      .timer-bar-bg {
+        width: 68px;
+      }
+      .score-value {
+        font-size: 16px;
+      }
+      .score-label {
+        font-size: 10px;
+      }
+      .stage-badge {
+        font-size: 11px;
+        padding: 2px 8px;
+      }
+      .card {
+        padding: 20px 16px 18px;
+      }
+    }
+
+    @media (max-height: 440px) {
+      .overlay {
+        padding: 8px 12px;
+      }
+      .card {
+        width: min(520px, 94vw);
+        padding: 12px 16px 12px;
+        border-radius: 16px;
+        max-height: 96dvh;
+      }
+      .card-top-bar {
+        top: 8px;
+        right: 8px;
+      }
+      .lotus-emblem {
+        display: none;
+      }
+      .game-title {
+        font-size: 26px;
+        margin-bottom: 3px;
+      }
+      .game-subtitle {
+        margin-bottom: 8px;
+        font-size: 13px;
+        line-height: 1.3;
+      }
+      .stage-picker {
+        margin-bottom: 8px;
+        gap: 6px;
+      }
+      .stage-chip {
+        min-height: 38px;
+        padding: 5px 12px;
+        font-size: 13px;
+      }
+      .tips-box {
+        padding: 7px 10px;
+        margin-bottom: 10px;
+        font-size: 12.5px;
+        line-height: 1.35;
+      }
+      .btn-primary {
+        min-height: 44px;
+        padding: 8px 16px;
+        font-size: 17px;
+      }
+      .highscore-line {
+        margin-top: 6px;
+        font-size: 12px;
+      }
+      .stats-grid {
+        margin: 8px 0 4px;
+        gap: 6px;
+      }
+      .stat-tile {
+        padding: 6px;
+      }
+      .stat-tile-value {
+        font-size: 17px;
+      }
+      .btn-stack {
+        margin-top: 8px;
+        gap: 6px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="เรือน้ำมนต์ปราบผี"></canvas>
+
+  <!-- Custom Desktop Aim Reticle -->
+  <svg id="reticle" viewBox="0 0 40 40" aria-hidden="true">
+    <circle cx="20" cy="20" r="14" fill="none" stroke="#ffd66b" stroke-width="2" stroke-dasharray="6 4" />
+    <circle cx="20" cy="20" r="3" fill="#fff6cf" />
+    <path d="M20 2V9 M20 31V38 M2 20H9 M31 20H38" stroke="#ffd66b" stroke-width="2" stroke-linecap="round" />
+  </svg>
+
+  <div id="damage-flash" aria-hidden="true"></div>
+  <div id="float-layer" aria-hidden="true"></div>
+
+  <!-- In-Game HUD -->
+  <div id="hud" aria-live="polite">
+    <div>
+      <div class="hud-top">
+        <div class="hud-group-left">
+          <div class="hud-pill" aria-label="พลังชีวิต">
+            <div class="hearts-row" id="hearts-row"></div>
+          </div>
+          <div class="stage-badge" id="hud-stage-name">ด่าน 1: คลองวัดยามสนธยา</div>
+        </div>
+
+        <div class="hud-group-center">
+          <div class="hud-pill timer-pill" aria-label="เวลาที่เหลือ">
+            <div class="timer-value" id="hud-timer">01:00</div>
+            <div class="timer-bar-bg">
+              <div class="timer-bar-fill" id="hud-timer-bar"></div>
+            </div>
+          </div>
+          <div id="combo-banner">คอมโบ x2!</div>
+        </div>
+
+        <div class="hud-group-right">
+          <div class="hud-pill" aria-label="แต้มบุญ">
+            <div class="score-box">
+              <span class="score-label">แต้มบุญ</span>
+              <span class="score-value" id="hud-score">0</span>
+            </div>
+          </div>
+          <button class="icon-btn" id="hud-mute-btn" type="button" aria-label="เปิดหรือปิดเสียง" title="เปิด/ปิดเสียง"></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="wave-toast">ฝูงผีน้อยกำลังใกล้เข้ามา!</div>
+  </div>
+
+  <!-- Start Screen Overlay -->
+  <div id="start-overlay" class="overlay" data-gate="ready">
+    <div class="card">
+      <div class="card-top-bar">
+        <button class="icon-btn" id="title-mute-btn" type="button" aria-label="เปิดหรือปิดเสียง" title="เปิด/ปิดเสียง"></button>
+      </div>
+
+      <svg class="lotus-emblem" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M32 8 C38 20, 40 32, 32 46 C24 32, 26 20, 32 8 Z" fill="#ffe68c" stroke="#c77214" stroke-width="2" />
+        <path d="M18 18 C28 24, 32 34, 30 46 C20 42, 14 30, 18 18 Z" fill="#ffc957" stroke="#c77214" stroke-width="2" />
+        <path d="M46 18 C36 24, 32 34, 34 46 C44 42, 50 30, 46 18 Z" fill="#ffc957" stroke="#c77214" stroke-width="2" />
+        <path d="M10 32 C20 32, 28 38, 30 48 C18 48, 10 42, 10 32 Z" fill="#f59d31" stroke="#b55f0f" stroke-width="2" />
+        <path d="M54 32 C44 32, 36 38, 34 48 C46 48, 54 42, 54 32 Z" fill="#f59d31" stroke="#b55f0f" stroke-width="2" />
+        <ellipse cx="32" cy="51" rx="18" ry="5" fill="#7be0ff" opacity="0.45" />
+      </svg>
+
+      <h1 class="game-title">เรือน้ำมนต์ปราบผี</h1>
+      <p class="game-subtitle">ล่องเรือศักดิ์สิทธิ์ตามคลองวัดยามสนธยา สาดน้ำมนต์สีทองส่งวิญญาณสู่สุคติ</p>
+
+      <div class="stage-picker" id="stage-picker" role="radiogroup" aria-label="เลือกด่าน"></div>
+
+      <div class="tips-box">
+        <div><strong>วิธีเล่น:</strong> <span id="control-hint-text">คลิกเมาส์เพื่อสาดสายน้ำมนต์สีทองใส่ผีน้อยและค้างคาว</span></div>
+        <div><strong>แต้มบุญ:</strong> ปราบวิญญาณรับ <strong>+100 แต้มบุญ</strong> • รักษาหัวใจ 5 ดวงจนจบด่าน</div>
+      </div>
+
+      <button class="btn-primary" id="start-btn" type="button">เริ่มล่องเรือ</button>
+      <div class="highscore-line" id="title-highscore">สถิติแต้มบุญสูงสุด: 0</div>
+    </div>
+  </div>
+
+  <!-- Game Over / Stage Clear Overlay -->
+  <div id="end-overlay" class="overlay hidden">
+    <div class="card">
+      <svg class="lotus-emblem" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M32 8 C38 20, 40 32, 32 46 C24 32, 26 20, 32 8 Z" fill="#ffe68c" stroke="#c77214" stroke-width="2" />
+        <path d="M18 18 C28 24, 32 34, 30 46 C20 42, 14 30, 18 18 Z" fill="#ffc957" stroke="#c77214" stroke-width="2" />
+        <path d="M46 18 C36 24, 32 34, 34 46 C44 42, 50 30, 46 18 Z" fill="#ffc957" stroke="#c77214" stroke-width="2" />
+        <ellipse cx="32" cy="51" rx="18" ry="5" fill="#ffd66b" opacity="0.5" />
+      </svg>
+
+      <h2 class="game-title" id="end-title">ผ่านด่านสำเร็จ!</h2>
+      <p class="game-subtitle" id="end-subtitle">อนุโมทนาสาธุ! คลองวัดกลับมาสงบสุขอีกครั้ง</p>
+
+      <div class="stats-grid">
+        <div class="stat-tile">
+          <div class="stat-tile-label">แต้มบุญรวม</div>
+          <div class="stat-tile-value" id="end-score">0</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">วิญญาณที่ปราบได้</div>
+          <div class="stat-tile-value" id="end-defeated">0</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">คอมโบสูงสุด</div>
+          <div class="stat-tile-value" id="end-combo">0</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">สถิติสูงสุด</div>
+          <div class="stat-tile-value" id="end-highscore">0</div>
+        </div>
+      </div>
+
+      <div class="btn-stack">
+        <button class="btn-primary" id="next-stage-btn" type="button" style="display:none;">ลุยด่านถัดไป</button>
+        <button class="btn-primary" id="replay-btn" type="button">เล่นอีกครั้ง</button>
+        <button class="btn-secondary" id="menu-btn" type="button">กลับหน้าหลัก</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // =========================================================================
+    // 1. STAGE / LEVEL DATA (Easily extensible: append new objects to STAGES)
+    // =========================================================================
+    const STAGES = [
+      {
+        id: 'stage-1',
+        shortLabel: 'ด่าน 1: คลองวัด',
+        name: 'ด่าน 1: คลองวัดยามสนธยา',
+        duration: 55,
+        boatSpeed: 10.5,
+        canalHalfWidth: 7.4,
+        sky: {
+          zenith: '#18133a',
+          mid: '#6f3275',
+          horizon: '#f38c46',
+          ground: '#22152e',
+          fog: '#6c3865',
+          fogDensity: 0.0105,
+        },
+        water: {
+          deep: '#241845',
+          shallow: '#562f6b',
+          glint: '#ffbe6b',
+        },
+        // Control points defining the curved temple canal (X, Y=0, Z)
+        curvePoints: [
+          [0, 0, 0],
+          [8, 0, -45],
+          [-10, 0, -95],
+          [14, 0, -150],
+          [-12, 0, -205],
+          [10, 0, -260],
+          [-15, 0, -315],
+          [12, 0, -370],
+          [-8, 0, -425],
+          [14, 0, -480],
+          [-10, 0, -535],
+          [6, 0, -595],
+          [0, 0, -660],
+        ],
+        // Progressive spawn pacing by elapsed stage time (seconds)
+        spawnPhases: [
+          { from: 0,  interval: 1.55, maxAlive: 4, weights: { ghost: 0.65, bat: 0.35, lantern: 0.0 } },
+          { from: 16, interval: 1.25, maxAlive: 6, weights: { ghost: 0.50, bat: 0.42, lantern: 0.08 } },
+          { from: 32, interval: 1.00, maxAlive: 7, weights: { ghost: 0.42, bat: 0.44, lantern: 0.14 } },
+          { from: 44, interval: 0.82, maxAlive: 8, weights: { ghost: 0.38, bat: 0.45, lantern: 0.17 } },
+        ],
+        waveAnnouncements: [
+          { at: 16, text: 'ฝูงค้างคาวกำลังโฉบลงคลอง!' },
+          { at: 32, text: 'ผีโคมไฟปรากฏตัวแล้ว!' },
+          { at: 44, text: 'โค้งสุดท้าย! เร่งสาดน้ำมนต์!' },
+        ],
+      },
+      {
+        id: 'stage-2',
+        shortLabel: 'ด่าน 2: โค้งโคมทอง',
+        name: 'ด่าน 2: โค้งน้ำโคมทอง',
+        duration: 65,
+        boatSpeed: 12.2,
+        canalHalfWidth: 7.0,
+        sky: {
+          zenith: '#100c2d',
+          mid: '#5a236b',
+          horizon: '#e86843',
+          ground: '#1a0f26',
+          fog: '#59295e',
+          fogDensity: 0.0115,
+        },
+        water: {
+          deep: '#1b133a',
+          shallow: '#49245e',
+          glint: '#ffaa55',
+        },
+        curvePoints: [
+          [0, 0, 0],
+          [-14, 0, -48],
+          [16, 0, -100],
+          [-18, 0, -155],
+          [18, 0, -210],
+          [-16, 0, -270],
+          [20, 0, -330],
+          [-18, 0, -390],
+          [16, 0, -450],
+          [-20, 0, -510],
+          [14, 0, -575],
+          [-12, 0, -640],
+          [10, 0, -710],
+          [0, 0, -780],
+        ],
+        spawnPhases: [
+          { from: 0,  interval: 1.30, maxAlive: 5, weights: { ghost: 0.48, bat: 0.42, lantern: 0.10 } },
+          { from: 18, interval: 1.02, maxAlive: 7, weights: { ghost: 0.38, bat: 0.44, lantern: 0.18 } },
+          { from: 38, interval: 0.82, maxAlive: 8, weights: { ghost: 0.32, bat: 0.46, lantern: 0.22 } },
+          { from: 52, interval: 0.68, maxAlive: 9, weights: { ghost: 0.30, bat: 0.45, lantern: 0.25 } },
+        ],
+        waveAnnouncements: [
+          { at: 18, text: 'คลื่นวิญญาณเข้มข้นขึ้นแล้ว!' },
+          { at: 38, text: 'ระวังค้างคาวโฉบเร็ว!' },
+          { at: 52, text: 'ใกล้ถึงท่าน้ำวัดแล้ว สู้ต่อ!' },
+        ],
+      },
+    ];
+
+    const ENEMY_TYPES = {
+      ghost: {
+        name: 'ผีน้อย',
+        points: 100,
+        speed: 8.6,
+        scale: 2.35,
+        hitRadius: 1.42,
+        yRange: [1.6, 3.6],
+        swayAmp: 1.15,
+        swayFreq: 2.1,
+        bobAmp: 0.42,
+        bobFreq: 3.1,
+      },
+      bat: {
+        name: 'ค้างคาว',
+        points: 100,
+        speed: 11.4,
+        scale: 2.05,
+        hitRadius: 1.35,
+        yRange: [2.2, 4.4],
+        swayAmp: 2.1,
+        swayFreq: 3.5,
+        bobAmp: 0.65,
+        bobFreq: 5.2,
+      },
+      lantern: {
+        name: 'ผีโคมไฟ',
+        points: 100,
+        speed: 10.2,
+        scale: 2.45,
+        hitRadius: 1.48,
+        yRange: [1.9, 3.8],
+        swayAmp: 1.7,
+        swayFreq: 2.8,
+        bobAmp: 0.5,
+        bobFreq: 3.8,
+      },
+    };
+
+    // =========================================================================
+    // 2. RETRO 8-BIT WEB AUDIO ENGINE (No external audio files)
+    // =========================================================================
+    class RetroAudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.masterGain = null;
+        this.bgmGain = null;
+        this.sfxGain = null;
+        this.muted = false;
+        this.bgmRunning = false;
+        this.bgmTimer = null;
+        this.stepIndex = 0;
+
+        try {
+          this.muted = localStorage.getItem('holyWaterBoat_muted') === '1';
+        } catch (_) {}
+
+        // Upbeat Thai-pentatonic 8-bit chiptune melody (MIDI notes, 0 = rest)
+        // C major / D minor pentatonic arcade groove at 142 BPM (16th-note steps)
+        this.leadNotes = [
+          72, 0, 74, 76, 79, 0, 76, 74,
+          72, 0, 69, 0, 67, 0, 69, 72,
+          74, 0, 76, 79, 81, 0, 79, 76,
+          74, 76, 74, 72, 69, 0, 67, 0,
+          79, 0, 81, 84, 81, 0, 79, 76,
+          74, 0, 76, 74, 72, 0, 69, 72,
+          74, 76, 79, 0, 76, 74, 72, 69,
+          72, 0, 76, 0, 72, 0, 0, 0,
+        ];
+        this.bassNotes = [
+          48, 0, 48, 0, 55, 0, 52, 0,
+          45, 0, 45, 0, 43, 0, 45, 0,
+          50, 0, 50, 0, 57, 0, 55, 0,
+          50, 0, 48, 0, 45, 0, 43, 0,
+          48, 0, 52, 0, 55, 0, 52, 0,
+          50, 0, 50, 0, 48, 0, 45, 0,
+          50, 0, 55, 0, 52, 0, 45, 0,
+          48, 0, 55, 0, 48, 0, 43, 0,
+        ];
+      }
+
+      unlock() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          this.ctx = new AudioCtx();
+          this.masterGain = this.ctx.createGain();
+          this.bgmGain = this.ctx.createGain();
+          this.sfxGain = this.ctx.createGain();
+
+          this.bgmGain.gain.value = 0.22;
+          this.sfxGain.gain.value = 0.48;
+          this.masterGain.gain.value = this.muted ? 0 : 0.85;
+
+          this.bgmGain.connect(this.masterGain);
+          this.sfxGain.connect(this.masterGain);
+          this.masterGain.connect(this.ctx.destination);
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+
+      setMuted(flag) {
+        this.muted = !!flag;
+        try {
+          localStorage.setItem('holyWaterBoat_muted', this.muted ? '1' : '0');
+        } catch (_) {}
+        if (this.masterGain && this.ctx) {
+          this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.85, this.ctx.currentTime, 0.02);
+        }
+      }
+
+      toggleMute() {
+        this.unlock();
+        this.setMuted(!this.muted);
+        if (!this.muted) this.playClick();
+        return this.muted;
+      }
+
+      midiToFreq(m) {
+        return 440 * Math.pow(2, (m - 69) / 12);
+      }
+
+      startBgm() {
+        this.unlock();
+        if (this.bgmRunning) return;
+        this.bgmRunning = true;
+        this.stepIndex = 0;
+        const stepMs = 108; // ~139 BPM 16th-notes
+        this.bgmTimer = window.setInterval(() => {
+          if (!this.bgmRunning || !this.ctx || this.ctx.state !== 'running' || this.muted) return;
+          this._playBgmStep(this.stepIndex);
+          this.stepIndex = (this.stepIndex + 1) % this.leadNotes.length;
+        }, stepMs);
+      }
+
+      stopBgm() {
+        this.bgmRunning = false;
+        if (this.bgmTimer !== null) {
+          clearInterval(this.bgmTimer);
+          this.bgmTimer = null;
+        }
+      }
+
+      _playBgmStep(idx) {
+        const now = this.ctx.currentTime;
+        const lead = this.leadNotes[idx];
+        const bass = this.bassNotes[idx];
+
+        if (lead > 0) {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(this.midiToFreq(lead), now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.16, now + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+          osc.connect(gain);
+          gain.connect(this.bgmGain);
+          osc.start(now);
+          osc.stop(now + 0.15);
+        }
+
+        if (bass > 0) {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(this.midiToFreq(bass), now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.24, now + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+          osc.connect(gain);
+          gain.connect(this.bgmGain);
+          osc.start(now);
+          osc.stop(now + 0.18);
+        }
+
+        // Light 8-bit ching/hi-hat tick on offbeats
+        if (idx % 4 === 2) {
+          this._playNoiseBurst(now, 0.025, 4200, 0.055, this.bgmGain);
+        }
+      }
+
+      _playNoiseBurst(startTime, duration, filterFreq, volume, dest) {
+        const len = Math.max(1, Math.floor(this.ctx.sampleRate * duration));
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(filterFreq, startTime);
+        filter.Q.value = 1.6;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(volume, startTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(dest);
+        src.start(startTime);
+      }
+
+      playShoot() {
+        if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        // Watery splish noise
+        this._playNoiseBurst(now, 0.09, 1750, 0.22, this.sfxGain);
+        // Bubbly holy droplet pitch sweep
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(420, now);
+        osc.frequency.exponentialRampToValueAtTime(980, now + 0.075);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(now);
+        osc.stop(now + 0.095);
+      }
+
+      playHit(combo = 1) {
+        if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const pentatonicOffsets = [0, 2, 4, 7, 9, 12, 14, 16];
+        const semi = pentatonicOffsets[Math.min(combo - 1, pentatonicOffsets.length - 1)];
+        const baseFreq = this.midiToFreq(79 + semi);
+
+        // Temple bell chime (fundamental + shimmer harmonic)
+        [1, 2.0, 3.02].forEach((mult, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = i === 0 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(baseFreq * mult, now + i * 0.015);
+          const peak = i === 0 ? 0.34 : (i === 1 ? 0.16 : 0.09);
+          gain.gain.setValueAtTime(0.001, now + i * 0.015);
+          gain.gain.linearRampToValueAtTime(peak, now + i * 0.015 + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36 - i * 0.06);
+          osc.connect(gain);
+          gain.connect(this.sfxGain);
+          osc.start(now + i * 0.015);
+          osc.stop(now + 0.38);
+        });
+
+        // Soft splash
+        this._playNoiseBurst(now, 0.07, 2600, 0.14, this.sfxGain);
+      }
+
+      playDamage() {
+        if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(210, now);
+        osc.frequency.exponentialRampToValueAtTime(72, now + 0.24);
+        gain.gain.setValueAtTime(0.32, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(now);
+        osc.stop(now + 0.27);
+        this._playNoiseBurst(now, 0.12, 500, 0.24, this.sfxGain);
+      }
+
+      playStageClear() {
+        if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const notes = [72, 76, 79, 84, 88];
+        notes.forEach((m, i) => {
+          const t = now + i * 0.095;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(this.midiToFreq(m), t);
+          gain.gain.setValueAtTime(0.28, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+          osc.connect(gain);
+          gain.connect(this.sfxGain);
+          osc.start(t);
+          osc.stop(t + 0.44);
+        });
+      }
+
+      playGameOver() {
+        if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const notes = [69, 67, 64, 60];
+        notes.forEach((m, i) => {
+          const t = now + i * 0.14;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(this.midiToFreq(m), t);
+          gain.gain.setValueAtTime(0.18, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+          osc.connect(gain);
+          gain.connect(this.sfxGain);
+          osc.start(t);
+          osc.stop(t + 0.27);
+        });
+      }
+
+      playClick() {
+        if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.exponentialRampToValueAtTime(990, now + 0.05);
+        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(now);
+        osc.stop(now + 0.09);
+      }
+    }
+
+    // =========================================================================
+    // 3. PROCEDURAL 2D PIXEL-ART SPRITE TEXTURES (Offscreen Canvas)
+    // =========================================================================
+    function createPixelTexture(grid, palette, scale = 8) {
+      const h = grid.length;
+      const w = grid[0].length;
+      const canvas = document.createElement('canvas');
+      canvas.width = w * scale;
+      canvas.height = h * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      for (let y = 0; y < h; y++) {
+        const row = grid[y];
+        for (let x = 0; x < w; x++) {
+          const ch = row[x];
+          const color = palette[ch];
+          if (!color) continue;
+          ctx.fillStyle = color;
+          ctx.fillRect(x * scale, y * scale, scale, scale);
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      return tex;
+    }
+
+    function createSoftGlowTexture(innerColor, midColor, outerColor) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+      g.addColorStop(0, innerColor);
+      g.addColorStop(0.45, midColor);
+      g.addColorStop(1, outerColor);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function buildSpriteTextures() {
+      // Cute Ghost (16x16) - 2 frames
+      const ghostPalette = {
+        '.': null,
+        'O': '#2a2250', // dark indigo outline
+        'W': '#f5fbff', // bright body
+        'S': '#c7e8ff', // soft cyan shade
+        'E': '#1a1230', // eye
+        'H': '#ffffff', // eye shine
+        'P': '#ff94b8', // rosy cheek
+        'G': '#9df7ff', // spirit aura
+      };
+      const ghostF1 = [
+        '.....OOOOOO.....',
+        '...OOWWWWWWO....',
+        '..OWWWWWWWWWOO..',
+        '.OWWWWWWWWWWWWO.',
+        '.OWWWWWWWWWWWWO.',
+        'OOWWEOOWWWEOOWWO',
+        'OWWWHOWWWWHOWWWO',
+        'OWWPWWWWWWWWPWWO',
+        'OWWWWWWWWWWWWWWO',
+        'OOWWWWWWWWWWWSSO',
+        '.OWWWWWWWWWWSSO.',
+        '.OWWWWWWWWWSSSO.',
+        '.OWWSSWWWWSSWWO.',
+        '..OWO.OSSO.OWO..',
+        '..OG...OO...GO..',
+        '................',
+      ];
+      const ghostF2 = [
+        '................',
+        '.....OOOOOO.....',
+        '...OOWWWWWWO....',
+        '..OWWWWWWWWWOO..',
+        '.OWWWWWWWWWWWWO.',
+        'OOWWEOOWWWEOOWWO',
+        'OWWWHOWWWWHOWWWO',
+        'OWWPWWWWWWWWPWWO',
+        '.OWWWWWWWWWWWWO.',
+        '.OWWWWWWWWWWSSO.',
+        '.OWWWWWWWWWSSSO.',
+        '..OWWSSWWSSWWO..',
+        '..OSSO.OO.OSSO..',
+        '...GO......OG...',
+        '................',
+        '................',
+      ];
+
+      // Cute Dusk Bat (16x16) - 2 frames (wings up / wings down)
+      const batPalette = {
+        '.': null,
+        'O': '#1a0c2e',
+        'P': '#6b38a8',
+        'L': '#9b63db',
+        'D': '#431f73',
+        'Y': '#ffe45e',
+        'W': '#ffffff',
+        'R': '#ff7da8',
+      };
+      const batF1 = [
+        'OO............OO',
+        'OPLO..O..O..OLPO',
+        'OPPLO.OO.OO.OPO.',
+        '.OPPLOPPPPOLPO..',
+        '..OPPPPLPPPOPO..',
+        '..ODPPYOOYPDO...',
+        '...ODPWWWWPDO...',
+        '...ODPPPRPPDO...',
+        '....ODDDDDDO....',
+        '.....OO..OO.....',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+      ];
+      const batF2 = [
+        '................',
+        '.....O....O.....',
+        '....OO....OO....',
+        '....OPPPPPPO....',
+        '...OPPPLPPPPO...',
+        '..OODPYOOYPDOO..',
+        '.OPODPWWWWPDOPO.',
+        'OPPLODPPRPDOLPPO',
+        'OPD.OODDDDOO.DPO',
+        'OO...OO..OO...OO',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+      ];
+
+      // Cute Lantern Spirit (16x16) - 2 frames
+      const lanternPalette = {
+        '.': null,
+        'O': '#3a160c',
+        'G': '#ffd866',
+        'A': '#ff9a36',
+        'R': '#e84838',
+        'W': '#fff9db',
+        'E': '#240b06',
+        'T': '#ffe999',
+      };
+      const lanternF1 = [
+        '......OOOO......',
+        '.....OAAAAO.....',
+        '....OORRRROO....',
+        '...ORAGGGGARO...',
+        '..ORAGGGGGGARO..',
+        '..ORAGWGGWGARO..',
+        '..ORAGEGGEGARO..',
+        '..ORAGGGGGGARO..',
+        '..ORAGATTAGARO..',
+        '...ORAGGGGARO...',
+        '....OORRRROO....',
+        '.....OAAAAO.....',
+        '......OGGO......',
+        '.....OG..GO.....',
+        '......O..O......',
+        '................',
+      ];
+      const lanternF2 = [
+        '................',
+        '......OOOO......',
+        '.....OAAAAO.....',
+        '....OORRRROO....',
+        '...ORAGGGGARO...',
+        '..ORAGGGGGGARO..',
+        '..ORAGEGGEGARO..',
+        '..ORAGGGGGGARO..',
+        '..ORAGATTAGARO..',
+        '...ORAGGGGARO...',
+        '....OORRRROO....',
+        '.....OAAAAO.....',
+        '.....OG..GO.....',
+        '......OGGO......',
+        '.......OO.......',
+        '................',
+      ];
+
+      // Golden Lotus Pixel Sprite (12x12) for purification burst
+      const lotusPalette = {
+        '.': null,
+        'O': '#9e5008',
+        'Y': '#fff5b8',
+        'G': '#ffd152',
+        'A': '#f28f24',
+        'P': '#ff99b8',
+      };
+      const lotusGrid = [
+        '.....OO.....',
+        '....OYYO....',
+        '..OOYGGYOO..',
+        '.OGGYGGYGGO.',
+        'OGGPYGGYPGG0'.replace('0', 'O'),
+        'OAAYGGGGYAAO',
+        '.OAAYYYYAAO.',
+        '..OOAAAAOO..',
+        '....OOOO....',
+        '............',
+        '............',
+        '............',
+      ];
+
+      return {
+        ghost: [createPixelTexture(ghostF1, ghostPalette, 8), createPixelTexture(ghostF2, ghostPalette, 8)],
+        bat: [createPixelTexture(batF1, batPalette, 8), createPixelTexture(batF2, batPalette, 8)],
+        lantern: [createPixelTexture(lanternF1, lanternPalette, 8), createPixelTexture(lanternF2, lanternPalette, 8)],
+        lotus: createPixelTexture(lotusGrid, lotusPalette, 8),
+        goldGlow: createSoftGlowTexture('rgba(255,252,215,1)', 'rgba(255,204,77,0.75)', 'rgba(255,150,30,0)'),
+        lanternGlow: createSoftGlowTexture('rgba(255,240,180,0.95)', 'rgba(255,155,55,0.45)', 'rgba(255,100,20,0)'),
+      };
+    }
+
+    // =========================================================================
+    // 4. THREE.JS 2.5D DUSK TEMPLE CANAL GAME
+    // =========================================================================
+    const canvas = document.getElementById('game-canvas');
+    const reticleEl = document.getElementById('reticle');
+    const damageFlashEl = document.getElementById('damage-flash');
+    const floatLayerEl = document.getElementById('float-layer');
+    const hudEl = document.getElementById('hud');
+    const heartsRowEl = document.getElementById('hearts-row');
+    const hudStageNameEl = document.getElementById('hud-stage-name');
+    const hudTimerEl = document.getElementById('hud-timer');
+    const hudTimerBarEl = document.getElementById('hud-timer-bar');
+    const hudScoreEl = document.getElementById('hud-score');
+    const comboBannerEl = document.getElementById('combo-banner');
+    const waveToastEl = document.getElementById('wave-toast');
+
+    const startOverlayEl = document.getElementById('start-overlay');
+    const endOverlayEl = document.getElementById('end-overlay');
+    const stagePickerEl = document.getElementById('stage-picker');
+    const startBtnEl = document.getElementById('start-btn');
+    const titleHighscoreEl = document.getElementById('title-highscore');
+    const controlHintEl = document.getElementById('control-hint-text');
+    const hudMuteBtnEl = document.getElementById('hud-mute-btn');
+    const titleMuteBtnEl = document.getElementById('title-mute-btn');
+
+    const endTitleEl = document.getElementById('end-title');
+    const endSubtitleEl = document.getElementById('end-subtitle');
+    const endScoreEl = document.getElementById('end-score');
+    const endDefeatedEl = document.getElementById('end-defeated');
+    const endComboEl = document.getElementById('end-combo');
+    const endHighscoreEl = document.getElementById('end-highscore');
+    const nextStageBtnEl = document.getElementById('next-stage-btn');
+    const replayBtnEl = document.getElementById('replay-btn');
+    const menuBtnEl = document.getElementById('menu-btn');
+
+    const audio = new RetroAudioEngine();
+    const textures = buildSpriteTextures();
+
+    // Renderer
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(STAGES[0].sky.fog, STAGES[0].sky.fogDensity);
+
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 260);
+    scene.add(camera);
+
+    // Lighting (constant light count for zero mid-game shader recompiles)
+    const hemiLight = new THREE.HemisphereLight('#ffb87a', '#352254', 1.4);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight('#ff9c54', 2.3);
+    sunLight.position.set(18, 22, -45);
+    scene.add(sunLight);
+
+    const rimLight = new THREE.DirectionalLight('#9378e6', 0.85);
+    rimLight.position.set(-20, 14, 24);
+    scene.add(rimLight);
+
+    // Pooled warm lantern point light attached to boat prow
+    const boatLanternLight = new THREE.PointLight('#ffbe55', 6.0, 18, 1.5);
+    scene.add(boatLanternLight);
+
+    // Sky Dome (Warm orange-purple dusk gradient + setting sun + twinkling stars)
+    const skyUniforms = {
+      uZenith: { value: new THREE.Color(STAGES[0].sky.zenith) },
+      uMid: { value: new THREE.Color(STAGES[0].sky.mid) },
+      uHorizon: { value: new THREE.Color(STAGES[0].sky.horizon) },
+      uGround: { value: new THREE.Color(STAGES[0].sky.ground) },
+      uSunDir: { value: new THREE.Vector3(0.08, 0.14, -0.98).normalize() },
+      uTime: { value: 0 },
+    };
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: skyUniforms,
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uZenith;
+        uniform vec3 uMid;
+        uniform vec3 uHorizon;
+        uniform vec3 uGround;
+        uniform vec3 uSunDir;
+        uniform float uTime;
+        varying vec3 vDir;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        void main() {
+          vec3 d = normalize(vDir);
+          float h = d.y;
+          vec3 col;
+          if (h >= 0.0) {
+            float t1 = smoothstep(0.0, 0.28, h);
+            float t2 = smoothstep(0.22, 0.78, h);
+            col = mix(uHorizon, uMid, t1);
+            col = mix(col, uZenith, t2);
+          } else {
+            col = mix(uHorizon, uGround, smoothstep(0.0, 0.35, -h));
+          }
+
+          // Warm setting sun glow
+          float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
+          col += vec3(1.0, 0.62, 0.28) * pow(sunDot, 10.0) * 0.55;
+          col += vec3(1.0, 0.92, 0.68) * smoothstep(0.9965, 0.9985, sunDot) * 1.1;
+
+          // Subtle pinpoint stars high in twilight sky
+          if (h > 0.28) {
+            vec2 starUv = d.xz / max(h, 0.12) * 85.0;
+            vec2 grid = floor(starUv);
+            vec2 f = fract(starUv) - 0.5;
+            float n = hash(grid);
+            if (n > 0.985) {
+              float dist = length(f);
+              float star = smoothstep(0.24, 0.04, dist);
+              float tw = 0.55 + 0.45 * sin(uTime * 2.8 + n * 100.0);
+              col += vec3(1.0, 0.94, 0.82) * smoothstep(0.28, 0.58, h) * star * tw * 0.85;
+            }
+          }
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(210, 28, 18), skyMat);
+    scene.add(skyDome);
+
+    // Water Shader Material
+    const waterUniforms = {
+      uTime: { value: 0 },
+      uDeep: { value: new THREE.Color(STAGES[0].water.deep) },
+      uShallow: { value: new THREE.Color(STAGES[0].water.shallow) },
+      uGlint: { value: new THREE.Color(STAGES[0].water.glint) },
+    };
+    const waterMat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: waterUniforms,
+      vertexShader: `
+        uniform float uTime;
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        void main() {
+          vUv = uv;
+          vec3 pos = position;
+          pos.y += sin(pos.z * 0.45 + uTime * 2.4) * 0.06 + cos(pos.x * 0.65 - uTime * 1.9) * 0.05;
+          vec4 wp = modelMatrix * vec4(pos, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uDeep;
+        uniform vec3 uShallow;
+        uniform vec3 uGlint;
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        void main() {
+          float edge = abs(vUv.x - 0.5) * 2.0;
+          float wave1 = sin(vUv.y * 160.0 + uTime * 3.1 + sin(vUv.x * 14.0)) * 0.5 + 0.5;
+          float wave2 = cos(vUv.y * 105.0 - uTime * 2.2 + vUv.x * 18.0) * 0.5 + 0.5;
+          float ripple = wave1 * 0.55 + wave2 * 0.45;
+
+          vec3 col = mix(uDeep, uShallow, smoothstep(0.15, 0.95, edge) * 0.72 + ripple * 0.28);
+
+          // Warm sunset reflection ribbon down the center of the canal
+          float centerGlow = exp(-pow((vUv.x - 0.5) * 2.8, 2.0));
+          float sparkle = smoothstep(0.62, 0.94, ripple) * centerGlow;
+          col += uGlint * (centerGlow * 0.32 + sparkle * 0.55);
+
+          // Soft warm lantern reflection near canal banks
+          float bankGlow = smoothstep(0.74, 0.98, edge) * (0.5 + 0.5 * wave1);
+          col += vec3(0.95, 0.66, 0.42) * bankGlow * 0.26;
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+
+    // =========================================================================
+    // 5. WORLD BUILDER (Curved Canal, Banks, Pagodas, Lanterns, Boat)
+    // =========================================================================
+    const worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    const dynamicGroup = new THREE.Group();
+    scene.add(dynamicGroup);
+
+    // Subtle procedural canvas textures for richer surfaces
+    function createNoiseTexture(baseHex, accentHex, streakY = false) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.fillStyle = accentHex;
+      for (let i = 0; i < 180; i++) {
+        const x = (i * 37) % 128;
+        const y = (i * 61) % 128;
+        ctx.globalAlpha = 0.08 + (i % 5) * 0.03;
+        if (streakY) {
+          ctx.fillRect(x, 0, 3 + (i % 4), 128);
+        } else {
+          ctx.fillRect(x, y, 8 + (i % 12), 4 + (i % 8));
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    const bankTex = createNoiseTexture('#2c283b', '#3f4a3c', false);
+    bankTex.repeat.set(4, 24);
+    const woodTex = createNoiseTexture('#7c4324', '#4a2311', true);
+    const wallTex = createNoiseTexture('#cbb69f', '#9c836c', false);
+
+    // Reusable materials for temple architecture
+    const matWoodDark = new THREE.MeshStandardMaterial({ color: '#4c2c24', map: woodTex, roughness: 0.82 });
+    const matBank = new THREE.MeshStandardMaterial({ color: '#ffffff', map: bankTex, roughness: 0.92, side: THREE.DoubleSide });
+    const matTempleWall = new THREE.MeshStandardMaterial({ color: '#ffffff', map: wallTex, roughness: 0.78 });
+    const matRoofRed = new THREE.MeshStandardMaterial({ color: '#a12f3b', roughness: 0.58 });
+    const matGold = new THREE.MeshStandardMaterial({
+      color: '#ffca54',
+      roughness: 0.34,
+      metalness: 0.55,
+      emissive: '#5c3108',
+      emissiveIntensity: 0.35,
+    });
+    const matLanternGlow = new THREE.MeshStandardMaterial({
+      color: '#ffe89a',
+      emissive: '#ff9c38',
+      emissiveIntensity: 2.0,
+      roughness: 0.3,
+    });
+    const matFoliage = new THREE.MeshStandardMaterial({ color: '#24473a', roughness: 0.88 });
+
+    // Shared geometries
+    const geoPost = new THREE.CylinderGeometry(0.1, 0.13, 3.2, 6);
+    const geoArm = new THREE.BoxGeometry(0.9, 0.1, 0.1);
+    const geoLanternBody = new THREE.CylinderGeometry(0.28, 0.22, 0.62, 8);
+    const geoLanternCap = new THREE.ConeGeometry(0.32, 0.22, 8);
+    const geoTreeTrunk = new THREE.CylinderGeometry(0.25, 0.42, 3.6, 6);
+    const geoTreeCrown = new THREE.DodecahedronGeometry(1.9, 0);
+
+    let activeCurve = null;
+    let activeCurveLength = 1;
+    let stageLanternHalos = [];
+
+    function buildCurvedRibbonGeometry(curve, halfWidth, segments, yOffset = 0, edgeLift = 0) {
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      const up = new THREE.Vector3(0, 1, 0);
+      const right = new THREE.Vector3();
+
+      for (let i = 0; i <= segments; i++) {
+        const u = i / segments;
+        const p = curve.getPointAt(u);
+        const tangent = curve.getTangentAt(u).normalize();
+        right.crossVectors(tangent, up).normalize();
+
+        const leftPt = p.clone().addScaledVector(right, -halfWidth);
+        const rightPt = p.clone().addScaledVector(right, halfWidth);
+        leftPt.y += yOffset + edgeLift;
+        rightPt.y += yOffset + edgeLift;
+
+        positions.push(leftPt.x, leftPt.y, leftPt.z);
+        positions.push(rightPt.x, rightPt.y, rightPt.z);
+        uvs.push(0, u);
+        uvs.push(1, u);
+
+        if (i < segments) {
+          const a = i * 2;
+          const b = a + 1;
+          const c = a + 2;
+          const d = a + 3;
+          // Upward-facing (+Y) winding
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function buildBankStripGeometry(curve, innerOffset, outerOffset, segments, side) {
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      const up = new THREE.Vector3(0, 1, 0);
+      const right = new THREE.Vector3();
+
+      for (let i = 0; i <= segments; i++) {
+        const u = i / segments;
+        const p = curve.getPointAt(u);
+        const tangent = curve.getTangentAt(u).normalize();
+        right.crossVectors(tangent, up).normalize();
+
+        const innerPt = p.clone().addScaledVector(right, side * innerOffset);
+        innerPt.y = -0.35;
+        const lipPt = p.clone().addScaledVector(right, side * (innerOffset + 1.6));
+        lipPt.y = 0.8 + Math.sin(u * 45 + side) * 0.14;
+        const outerPt = p.clone().addScaledVector(right, side * outerOffset);
+        outerPt.y = 1.85 + Math.cos(u * 30) * 0.45;
+
+        positions.push(
+          innerPt.x, innerPt.y, innerPt.z,
+          lipPt.x, lipPt.y, lipPt.z,
+          outerPt.x, outerPt.y, outerPt.z
+        );
+        uvs.push(0, u, 0.2, u, 1, u);
+
+        if (i < segments) {
+          const row = i * 3;
+          const next = row + 3;
+          if (side > 0) {
+            indices.push(row, row + 1, next, row + 1, next + 1, next);
+            indices.push(row + 1, row + 2, next + 1, row + 2, next + 2, next + 1);
+          } else {
+            indices.push(row, next, row + 1, row + 1, next, next + 1);
+            indices.push(row + 1, next + 1, row + 2, row + 2, next + 1, next + 2);
+          }
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function createPagodaMesh(scale = 1) {
+      const g = new THREE.Group();
+      // Base plinth
+      const base = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.4, 4.2), matTempleWall);
+      base.position.y = 0.7;
+      g.add(base);
+      // Bell-shaped chedi body
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.75, 2.6, 8), matGold);
+      body.position.y = 2.6;
+      g.add(body);
+      // Tiered spire
+      const tier1 = new THREE.Mesh(new THREE.ConeGeometry(1.4, 1.6, 8), matGold);
+      tier1.position.y = 4.5;
+      g.add(tier1);
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.8, 6), matGold);
+      spire.position.y = 6.3;
+      g.add(spire);
+      g.scale.setScalar(scale);
+      return g;
+    }
+
+    function createTemplePavilionMesh(scale = 1) {
+      const g = new THREE.Group();
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.5, 3.6), matTempleWall);
+      hall.position.y = 1.25;
+      g.add(hall);
+      // Two-tiered Thai gable roof
+      const roof1 = new THREE.Mesh(new THREE.ConeGeometry(4.2, 1.8, 4), matRoofRed);
+      roof1.rotation.y = Math.PI / 4;
+      roof1.position.y = 3.2;
+      g.add(roof1);
+      const roof2 = new THREE.Mesh(new THREE.ConeGeometry(2.8, 1.5, 4), matRoofRed);
+      roof2.rotation.y = Math.PI / 4;
+      roof2.position.y = 4.4;
+      g.add(roof2);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.9, 0.25), matGold);
+      trim.position.y = 5.3;
+      g.add(trim);
+      g.scale.setScalar(scale);
+      return g;
+    }
+
+    function createLanternPost(side) {
+      const g = new THREE.Group();
+      const post = new THREE.Mesh(geoPost, matWoodDark);
+      post.position.y = 1.6;
+      g.add(post);
+
+      const arm = new THREE.Mesh(geoArm, matWoodDark);
+      arm.position.set(-side * 0.42, 3.05, 0);
+      g.add(arm);
+
+      const body = new THREE.Mesh(geoLanternBody, matLanternGlow);
+      body.position.set(-side * 0.78, 2.65, 0);
+      g.add(body);
+
+      const cap = new THREE.Mesh(geoLanternCap, matWoodDark);
+      cap.position.set(-side * 0.78, 3.02, 0);
+      g.add(cap);
+
+      const haloMat = new THREE.SpriteMaterial({
+        map: textures.lanternGlow,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0.72,
+      });
+      const halo = new THREE.Sprite(haloMat);
+      halo.position.set(-side * 0.78, 2.65, 0);
+      halo.scale.set(2.9, 2.9, 1);
+      g.add(halo);
+      stageLanternHalos.push(halo);
+
+      return g;
+    }
+
+    function createTreeMesh(scale = 1) {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(geoTreeTrunk, matWoodDark);
+      trunk.position.y = 1.8;
+      g.add(trunk);
+      const crown1 = new THREE.Mesh(geoTreeCrown, matFoliage);
+      crown1.position.set(0, 4.1, 0);
+      g.add(crown1);
+      const crown2 = new THREE.Mesh(geoTreeCrown, matFoliage);
+      crown2.position.set(0.85, 3.5, 0.45);
+      crown2.scale.setScalar(0.72);
+      g.add(crown2);
+      g.scale.setScalar(scale);
+      return g;
+    }
+
+    function buildStageWorld(stage) {
+      // Clear previous stage geometry
+      while (worldGroup.children.length > 0) {
+        const child = worldGroup.children[0];
+        worldGroup.remove(child);
+        if (child.geometry && child.userData.disposeGeo) child.geometry.dispose();
+      }
+      stageLanternHalos = [];
+
+      // Update atmosphere colors
+      skyUniforms.uZenith.value.set(stage.sky.zenith);
+      skyUniforms.uMid.value.set(stage.sky.mid);
+      skyUniforms.uHorizon.value.set(stage.sky.horizon);
+      skyUniforms.uGround.value.set(stage.sky.ground);
+      scene.fog.color.set(stage.sky.fog);
+      scene.fog.density = stage.sky.fogDensity;
+
+      waterUniforms.uDeep.value.set(stage.water.deep);
+      waterUniforms.uShallow.value.set(stage.water.shallow);
+      waterUniforms.uGlint.value.set(stage.water.glint);
+
+      const pts = stage.curvePoints.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+      activeCurve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.5);
+      activeCurveLength = activeCurve.getLength();
+
+      // Water ribbon
+      const waterGeo = buildCurvedRibbonGeometry(activeCurve, stage.canalHalfWidth + 1.2, 220, 0, 0);
+      const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+      waterMesh.userData.disposeGeo = true;
+      worldGroup.add(waterMesh);
+
+      // Left and right canal banks
+      for (const side of [-1, 1]) {
+        const bankGeo = buildBankStripGeometry(activeCurve, stage.canalHalfWidth - 0.3, stage.canalHalfWidth + 32, 160, side);
+        const bankMesh = new THREE.Mesh(bankGeo, matBank);
+        bankMesh.userData.disposeGeo = true;
+        worldGroup.add(bankMesh);
+      }
+
+      // Place lanterns, temple pagodas, pavilions, and trees along both banks
+      const up = new THREE.Vector3(0, 1, 0);
+      const right = new THREE.Vector3();
+      const lanternCount = 34;
+      for (let i = 1; i < lanternCount; i++) {
+        const u = i / lanternCount;
+        const p = activeCurve.getPointAt(u);
+        const t = activeCurve.getTangentAt(u).normalize();
+        right.crossVectors(t, up).normalize();
+        const yaw = Math.atan2(t.x, t.z);
+
+        for (const side of [-1, 1]) {
+          const offset = stage.canalHalfWidth + 0.9;
+          const lantern = createLanternPost(side);
+          lantern.position.copy(p).addScaledVector(right, side * offset);
+          lantern.position.y = 0.55;
+          lantern.rotation.y = yaw;
+          worldGroup.add(lantern);
+
+          // Alternate trees, pagodas, and temple pavilions behind the lanterns
+          const idx = i * 2 + (side > 0 ? 1 : 0);
+          const propDist = stage.canalHalfWidth + 4.8 + ((idx * 37) % 10) * 0.45;
+          const propPos = p.clone().addScaledVector(right, side * propDist);
+          propPos.y = 0.85;
+
+          if (idx % 5 === 0) {
+            const pagoda = createPagodaMesh(1.0 + (idx % 3) * 0.22);
+            pagoda.position.copy(propPos);
+            pagoda.rotation.y = yaw;
+            worldGroup.add(pagoda);
+          } else if (idx % 7 === 0) {
+            const hall = createTemplePavilionMesh(0.95 + (idx % 2) * 0.2);
+            hall.position.copy(propPos);
+            hall.rotation.y = yaw + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
+            worldGroup.add(hall);
+          } else if (idx % 2 === 0) {
+            const tree = createTreeMesh(0.85 + ((idx * 17) % 5) * 0.14);
+            tree.position.copy(propPos);
+            tree.rotation.y = (idx * 1.7) % (Math.PI * 2);
+            worldGroup.add(tree);
+          }
+        }
+      }
+
+      // Grand finish arch / temple gate near the end of the canal
+      const endU = 0.96;
+      const endP = activeCurve.getPointAt(endU);
+      const endT = activeCurve.getTangentAt(endU).normalize();
+      const endYaw = Math.atan2(endT.x, endT.z);
+      const gate = new THREE.Group();
+      const pillarL = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 8.5, 8), matRoofRed);
+      pillarL.position.set(-stage.canalHalfWidth + 0.4, 4.25, 0);
+      const pillarR = pillarL.clone();
+      pillarR.position.x = stage.canalHalfWidth - 0.4;
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(stage.canalHalfWidth * 2 + 1.5, 1.0, 1.2), matGold);
+      beam.position.set(0, 8.2, 0);
+      gate.add(pillarL, pillarR, beam);
+      gate.position.copy(endP);
+      gate.rotation.y = endYaw;
+      worldGroup.add(gate);
+    }
+
+    // =========================================================================
+    // 6. PLAYER HOLY WATER BOAT (Foreground 3D Vehicle)
+    // =========================================================================
+    const boatGroup = new THREE.Group();
+    scene.add(boatGroup);
+
+    const boatHullMat = new THREE.MeshStandardMaterial({ color: '#8a4c28', map: woodTex, roughness: 0.65 });
+    const boatTrimMat = new THREE.MeshStandardMaterial({
+      color: '#ffcf5c',
+      roughness: 0.35,
+      metalness: 0.5,
+      emissive: '#592e05',
+      emissiveIntensity: 0.4,
+    });
+    const boatGlowMat = new THREE.MeshStandardMaterial({
+      color: '#fff6c4',
+      emissive: '#ffbe42',
+      emissiveIntensity: 1.8,
+      roughness: 0.25,
+    });
+
+    function buildBoat() {
+      // Main wooden hull
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.68, 4.2), boatHullMat);
+      hull.position.set(0, 0.34, 0);
+      boatGroup.add(hull);
+
+      // Symmetric tapered Thai boat prow (front points along +Z local)
+      const prowGeo = new THREE.CylinderGeometry(0.18, 1.06, 2.0, 4);
+      prowGeo.rotateY(Math.PI / 4);
+      prowGeo.rotateX(Math.PI / 2);
+      prowGeo.scale(1.38, 0.46, 1.0);
+      const prow = new THREE.Mesh(prowGeo, boatHullMat);
+      prow.position.set(0, 0.42, 3.05);
+      boatGroup.add(prow);
+
+      // Golden bow finial (หัวเรือสีทอง)
+      const finial = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.35, 6), boatTrimMat);
+      finial.rotation.x = 0.42;
+      finial.position.set(0, 1.25, 3.85);
+      boatGroup.add(finial);
+
+      // Side golden trim rails
+      const railGeo = new THREE.BoxGeometry(0.14, 0.16, 4.3);
+      const railL = new THREE.Mesh(railGeo, boatTrimMat);
+      railL.position.set(-1.05, 0.72, 0.05);
+      const railR = railL.clone();
+      railR.position.x = 1.05;
+      boatGroup.add(railL, railR);
+
+      // Golden Holy Water Bowl (ขันน้ำมนต์) at the front deck
+      const urnGroup = new THREE.Group();
+      urnGroup.position.set(0, 0.92, 1.75);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.34, 0.55, 12), boatTrimMat);
+      urnGroup.add(bowl);
+      const waterPool = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 12), boatGlowMat);
+      waterPool.position.y = 0.26;
+      urnGroup.add(waterPool);
+      boatGroup.add(urnGroup);
+      boatGroup.userData.urnGroup = urnGroup;
+
+      // Glowing prow lotus lantern
+      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), boatGlowMat);
+      lantern.position.set(0, 1.68, 3.98);
+      boatGroup.add(lantern);
+
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: textures.goldGlow,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0.7,
+      }));
+      halo.position.set(0, 1.68, 3.98);
+      halo.scale.set(1.5, 1.5, 1);
+      boatGroup.add(halo);
+    }
+    buildBoat();
+
+    // =========================================================================
+    // 7. GAMEPLAY STATE, ENEMIES, HOLY WATER STREAMS & LOTUS PARTICLES
+    // =========================================================================
+    const MAX_LIVES = 5;
+    let selectedStageIndex = 0;
+    let highScore = 0;
+    try {
+      highScore = parseInt(localStorage.getItem('holyWaterBoat_highscore') || '0', 10) || 0;
+    } catch (_) {}
+
+    const state = {
+      screen: 'title', // 'title' | 'playing' | 'gameover' | 'victory'
+      score: 0,
+      lives: MAX_LIVES,
+      maxLives: MAX_LIVES,
+      stageIndex: 0,
+      stageName: STAGES[0].name,
+      timeLeft: STAGES[0].duration,
+      elapsed: 0,
+      enemiesDefeated: 0,
+      combo: 0,
+      maxCombo: 0,
+      comboTimer: 0,
+      boatDistance: 8,
+      paused: false,
+      hurtCooldown: 0,
+      shakeIntensity: 0,
+      fireCooldown: 0,
+      pointerDown: false,
+      pointerNdc: new THREE.Vector2(0, 0.08),
+      announcedWaves: new Set(),
+      player: { x: 0, y: 0, z: 0, progress: 0 },
+    };
+
+    const enemies = [];
+    const projectiles = [];
+    const particles = [];
+
+    // Shared materials/geometries for projectiles & particles
+    const dropletMat = new THREE.SpriteMaterial({
+      map: textures.goldGlow,
+      color: '#ffe680',
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const lotusMatTemplate = new THREE.SpriteMaterial({
+      map: textures.lotus,
+      transparent: true,
+      depthWrite: false,
+    });
+
+    const raycaster = new THREE.Raycaster();
+    const tmpVecA = new THREE.Vector3();
+    const tmpVecB = new THREE.Vector3();
+    const tmpVecC = new THREE.Vector3();
+    const worldUp = new THREE.Vector3(0, 1, 0);
+
+    let spawnTimer = 0.8;
+    let toastTimeout = null;
+    let animClock = 0;
+
+    function getStage() {
+      return STAGES[state.stageIndex] || STAGES[0];
+    }
+
+    function clearDynamicEntities() {
+      for (const e of enemies) {
+        dynamicGroup.remove(e.sprite);
+        e.sprite.material.dispose();
+      }
+      enemies.length = 0;
+
+      for (const p of projectiles) {
+        dynamicGroup.remove(p.sprite);
+      }
+      projectiles.length = 0;
+
+      for (const pt of particles) {
+        dynamicGroup.remove(pt.sprite);
+        pt.sprite.material.dispose();
+      }
+      particles.length = 0;
+    }
+
+    function getBoatFrame(dist) {
+      const u = THREE.MathUtils.clamp(dist / activeCurveLength, 0.001, 0.992);
+      const pos = activeCurve.getPointAt(u);
+      const tangent = activeCurve.getTangentAt(u).normalize();
+      const right = new THREE.Vector3().crossVectors(tangent, worldUp).normalize();
+      return { u, pos, tangent, right };
+    }
+
+    function updateBoatAndCamera(dt, timeSec) {
+      const stage = getStage();
+      if (state.screen === 'playing') {
+        state.boatDistance += stage.boatSpeed * dt;
+        // Loop smoothly if nearing end before timer finishes
+        if (state.boatDistance > activeCurveLength * 0.94) {
+          state.boatDistance = activeCurveLength * 0.94;
+        }
+      } else if (state.screen === 'title') {
+        state.boatDistance = (state.boatDistance + stage.boatSpeed * 0.55 * dt) % (activeCurveLength * 0.85);
+        if (state.boatDistance < 6) state.boatDistance = 6;
+      }
+
+      const { u, pos, tangent, right } = getBoatFrame(state.boatDistance);
+      const bobY = Math.sin(timeSec * 3.2) * 0.09;
+      const roll = Math.sin(timeSec * 2.1) * 0.045;
+
+      // Look slightly ahead for bank angle
+      const aheadU = Math.min(0.995, u + 0.018);
+      const aheadTangent = activeCurve.getTangentAt(aheadU).normalize();
+      const turnCross = tangent.x * aheadTangent.z - tangent.z * aheadTangent.x;
+
+      boatGroup.position.set(pos.x, pos.y + bobY, pos.z);
+      const targetYaw = Math.atan2(tangent.x, tangent.z);
+      boatGroup.rotation.set(Math.sin(timeSec * 2.6) * 0.025, targetYaw, roll + turnCross * 0.65);
+
+      // Boat lantern point light
+      boatLanternLight.position.set(pos.x + tangent.x * 3.8, pos.y + 2.2, pos.z + tangent.z * 3.8);
+
+      // Update player state for HUD / playtests
+      state.player.x = Number(pos.x.toFixed(2));
+      state.player.y = Number((pos.y + bobY).toFixed(2));
+      state.player.z = Number(pos.z.toFixed(2));
+      state.player.progress = Number(u.toFixed(3));
+
+      // Third-person rail-shooter camera behind and slightly above the boat
+      const isPortrait = window.innerHeight > window.innerWidth;
+      const camBack = isPortrait ? 6.6 : 5.7;
+      const camHeight = isPortrait ? 3.55 : 3.2;
+      const lookAheadDist = 20;
+
+      const camPos = pos.clone()
+        .addScaledVector(tangent, -camBack)
+        .add(new THREE.Vector3(0, camHeight, 0));
+
+      if (state.shakeIntensity > 0.001) {
+        camPos.x += (Math.random() - 0.5) * state.shakeIntensity;
+        camPos.y += (Math.random() - 0.5) * state.shakeIntensity;
+        state.shakeIntensity = Math.max(0, state.shakeIntensity - dt * 2.8);
+      }
+
+      camera.position.copy(camPos);
+
+      const lookU = Math.min(0.996, (state.boatDistance + lookAheadDist) / activeCurveLength);
+      const lookPt = activeCurve.getPointAt(lookU);
+      lookPt.y += 2.05;
+      camera.lookAt(lookPt);
+
+      // Keep sky dome centered on camera
+      skyDome.position.copy(camera.position);
+      skyUniforms.uTime.value = timeSec;
+      waterUniforms.uTime.value = timeSec;
+
+      // Gentle lantern halo pulse
+      for (let i = 0; i < stageLanternHalos.length; i++) {
+        const s = 2.75 + Math.sin(timeSec * 3.6 + i * 0.9) * 0.25;
+        stageLanternHalos[i].scale.set(s, s, 1);
+      }
+    }
+
+    // Spawn enemies ahead along the canal
+    function pickEnemyType(phase) {
+      const r = Math.random();
+      const w = phase.weights;
+      if (r < w.ghost) return 'ghost';
+      if (r < w.ghost + w.bat) return 'bat';
+      return 'lantern';
+    }
+
+    function getCurrentPhase(stage, elapsed) {
+      let current = stage.spawnPhases[0];
+      for (const p of stage.spawnPhases) {
+        if (elapsed >= p.from) current = p;
+      }
+      return current;
+    }
+
+    function spawnEnemy(forcedType = null) {
+      const stage = getStage();
+      const phase = getCurrentPhase(stage, state.elapsed);
+      const typeKey = forcedType || pickEnemyType(phase);
+      const cfg = ENEMY_TYPES[typeKey];
+
+      const frames = textures[typeKey];
+      const mat = new THREE.SpriteMaterial({
+        map: frames[0],
+        transparent: true,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(cfg.scale, cfg.scale, 1);
+
+      const aheadDist = 36 + Math.random() * 14;
+      const laneLimit = stage.canalHalfWidth * 0.72;
+      const laneOffset = (Math.random() * 2 - 1) * laneLimit;
+      const baseY = cfg.yRange[0] + Math.random() * (cfg.yRange[1] - cfg.yRange[0]);
+
+      const enemy = {
+        type: typeKey,
+        cfg,
+        frames,
+        sprite,
+        aheadDist,
+        laneOffset,
+        baseY,
+        age: Math.random() * 6,
+        animTimer: 0,
+        frameIdx: 0,
+        alive: true,
+      };
+
+      updateEnemyTransform(enemy, 0);
+      dynamicGroup.add(sprite);
+      enemies.push(enemy);
+    }
+
+    function updateEnemyTransform(enemy, dt) {
+      enemy.age += dt;
+      enemy.animTimer += dt;
+      if (enemy.animTimer >= 0.22) {
+        enemy.animTimer = 0;
+        enemy.frameIdx = (enemy.frameIdx + 1) % enemy.frames.length;
+        enemy.sprite.material.map = enemy.frames[enemy.frameIdx];
+      }
+
+      const stage = getStage();
+      const targetDist = Math.min(activeCurveLength * 0.99, state.boatDistance + Math.max(0, enemy.aheadDist));
+      const { pos, right } = getBoatFrame(targetDist);
+
+      const sway = Math.sin(enemy.age * enemy.cfg.swayFreq) * enemy.cfg.swayAmp;
+      const lateral = THREE.MathUtils.clamp(enemy.laneOffset + sway, -stage.canalHalfWidth * 0.85, stage.canalHalfWidth * 0.85);
+      const bob = Math.sin(enemy.age * enemy.cfg.bobFreq) * enemy.cfg.bobAmp;
+
+      // Subtle approach dive as enemy gets very close to the boat
+      const closeFactor = THREE.MathUtils.clamp(1 - enemy.aheadDist / 10, 0, 1);
+      const y = THREE.MathUtils.lerp(enemy.baseY + bob, 1.55, closeFactor * 0.65);
+
+      enemy.sprite.position.copy(pos).addScaledVector(right, lateral);
+      enemy.sprite.position.y = y;
+
+      // Telegraph pulse when close to boat
+      if (enemy.aheadDist < 8.5) {
+        const pulse = 1 + Math.sin(enemy.age * 20) * 0.12;
+        enemy.sprite.scale.set(enemy.cfg.scale * pulse, enemy.cfg.scale * pulse, 1);
+      } else {
+        enemy.sprite.scale.set(enemy.cfg.scale, enemy.cfg.scale, 1);
+      }
+    }
+
+    // Golden Holy Water Stream & Hit Detection
+    function fireHolyWater(ndcX, ndcY, clientX = null, clientY = null) {
+      if (state.screen !== 'playing' || state.paused) return;
+
+      audio.unlock();
+      audio.playShoot();
+
+      // Visual reticle / tap ring
+      if (clientX !== null && clientY !== null) {
+        spawnTapRing(clientX, clientY);
+      }
+      reticleEl.classList.add('firing');
+      setTimeout(() => reticleEl.classList.remove('firing'), 70);
+
+      raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+      const ray = raycaster.ray;
+
+      // Boat holy-water urn world origin
+      const urnPos = new THREE.Vector3();
+      boatGroup.userData.urnGroup.getWorldPosition(urnPos);
+      urnPos.y += 0.25;
+
+      // Check closest enemy along the aim ray (generous arcade hit radius)
+      let hitEnemy = null;
+      let bestDistToCam = Infinity;
+
+      for (const enemy of enemies) {
+        if (!enemy.alive) continue;
+        const ePos = enemy.sprite.position;
+        const distToRay = ray.distanceToPoint(ePos);
+        // Slightly more forgiving hit radius for fast-paced touch/arcade feel
+        const generousRadius = enemy.cfg.hitRadius * 1.25;
+        if (distToRay <= generousRadius) {
+          const dCam = camera.position.distanceTo(ePos);
+          if (dCam < bestDistToCam) {
+            bestDistToCam = dCam;
+            hitEnemy = enemy;
+          }
+        }
+      }
+
+      // Target point for the visible golden water stream
+      const targetPos = hitEnemy
+        ? hitEnemy.sprite.position.clone()
+        : ray.origin.clone().addScaledVector(ray.direction, 32);
+
+      // Spawn a ribbon of 5 staggered golden holy water droplets flying from urn -> target
+      for (let i = 0; i < 5; i++) {
+        const sprite = new THREE.Sprite(dropletMat);
+        const sz = 0.72 - i * 0.08;
+        sprite.scale.set(sz, sz, 1);
+        sprite.position.copy(urnPos);
+        dynamicGroup.add(sprite);
+
+        projectiles.push({
+          sprite,
+          start: urnPos.clone(),
+          end: targetPos.clone().add(new THREE.Vector3(
+            (Math.random() - 0.5) * 0.28,
+            (Math.random() - 0.5) * 0.28,
+            (Math.random() - 0.5) * 0.28
+          )),
+          t: -i * 0.07,
+          duration: 0.22,
+          hitEnemy: i === 0 ? hitEnemy : null,
+          hitTriggered: false,
+        });
+      }
+
+      // Instant snappy purification if directly on target, or let projectile confirm
+      if (hitEnemy) {
+        purifyEnemy(hitEnemy);
+      }
+    }
+
+    function purifyEnemy(enemy) {
+      if (!enemy.alive) return;
+      enemy.alive = false;
+
+      state.enemiesDefeated += 1;
+      state.combo += 1;
+      state.comboTimer = 2.6;
+      if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+
+      const pts = enemy.cfg.points;
+      state.score += pts;
+      audio.playHit(state.combo);
+      if (navigator.vibrate) navigator.vibrate(12);
+
+      // Project enemy 3D position to screen for floating "+100 แต้มบุญ" popup
+      const proj = enemy.sprite.position.clone().project(camera);
+      const sx = (proj.x * 0.5 + 0.5) * window.innerWidth;
+      const sy = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+      spawnFloatingText(sx, sy, `+${pts} แต้มบุญ`, false);
+
+      // Burst of golden light & pixel lotus particles!
+      spawnLotusBurst(enemy.sprite.position);
+
+      dynamicGroup.remove(enemy.sprite);
+      enemy.sprite.material.dispose();
+      updateHud();
+    }
+
+    function spawnLotusBurst(origin) {
+      // 6 golden pixel-art lotus flowers + 12 golden light sparkles
+      for (let i = 0; i < 18; i++) {
+        const isLotus = i < 6;
+        const mat = new THREE.SpriteMaterial({
+          map: isLotus ? textures.lotus : textures.goldGlow,
+          color: isLotus ? '#ffffff' : (i % 2 === 0 ? '#ffe57a' : '#ffaa3b'),
+          transparent: true,
+          blending: isLotus ? THREE.NormalBlending : THREE.AdditiveBlending,
+          depthWrite: false,
+          opacity: 1,
+        });
+        const sprite = new THREE.Sprite(mat);
+        sprite.position.copy(origin);
+        const baseScale = isLotus ? 0.95 : (0.45 + Math.random() * 0.45);
+        sprite.scale.set(baseScale, baseScale, 1);
+        dynamicGroup.add(sprite);
+
+        const angle = (i / 18) * Math.PI * 2 + Math.random() * 0.5;
+        const speed = (isLotus ? 2.6 : 4.2) + Math.random() * 2.5;
+        particles.push({
+          sprite,
+          vel: new THREE.Vector3(
+            Math.cos(angle) * speed,
+            1.6 + Math.random() * 3.4,
+            Math.sin(angle) * speed
+          ),
+          age: 0,
+          life: isLotus ? 0.85 : 0.62,
+          baseScale,
+          isLotus,
+        });
+      }
+    }
+
+    function damagePlayer() {
+      if (state.hurtCooldown > 0 || state.screen !== 'playing') return;
+      state.lives = Math.max(0, state.lives - 1);
+      state.combo = 0;
+      state.comboTimer = 0;
+      state.hurtCooldown = 0.45;
+      state.shakeIntensity = 0.55;
+
+      audio.playDamage();
+      if (navigator.vibrate) navigator.vibrate([25, 30, 35]);
+
+      damageFlashEl.classList.add('active');
+      setTimeout(() => damageFlashEl.classList.remove('active'), 190);
+
+      spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.66, '-1 หัวใจ!', true);
+      updateHud();
+
+      if (state.lives <= 0) {
+        endRun(false);
+      }
+    }
+
+    function showWaveToast(text) {
+      waveToastEl.textContent = text;
+      waveToastEl.classList.add('show');
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => waveToastEl.classList.remove('show'), 2600);
+    }
+
+    function spawnFloatingText(x, y, text, isDamage) {
+      const el = document.createElement('div');
+      el.className = 'float-text' + (isDamage ? ' damage' : '');
+      el.textContent = text;
+      el.style.left = `${THREE.MathUtils.clamp(x, 60, window.innerWidth - 60)}px`;
+      el.style.top = `${THREE.MathUtils.clamp(y, 60, window.innerHeight - 60)}px`;
+      floatLayerEl.appendChild(el);
+      setTimeout(() => el.remove(), 800);
+    }
+
+    function spawnTapRing(x, y) {
+      const ring = document.createElement('div');
+      ring.className = 'tap-ring';
+      ring.style.left = `${x}px`;
+      ring.style.top = `${y}px`;
+      floatLayerEl.appendChild(ring);
+      setTimeout(() => ring.remove(), 380);
+    }
+
+    // =========================================================================
+    // 8. SIMULATION STEP (Used by both live loop and window.game.sim())
+    // =========================================================================
+    function stepSimulation(dt) {
+      animClock += dt;
+      updateBoatAndCamera(dt, animClock);
+
+      if (state.screen !== 'playing' || state.paused) return;
+
+      const stage = getStage();
+      state.elapsed += dt;
+      state.timeLeft = Math.max(0, stage.duration - state.elapsed);
+
+      if (state.hurtCooldown > 0) state.hurtCooldown = Math.max(0, state.hurtCooldown - dt);
+      if (state.fireCooldown > 0) state.fireCooldown = Math.max(0, state.fireCooldown - dt);
+
+      // Hold-to-rapid-fire support
+      if (state.pointerDown && state.fireCooldown <= 0) {
+        state.fireCooldown = 0.20;
+        fireHolyWater(state.pointerNdc.x, state.pointerNdc.y);
+      }
+
+      if (state.comboTimer > 0) {
+        state.comboTimer -= dt;
+        if (state.comboTimer <= 0) {
+          state.combo = 0;
+          updateHud();
+        }
+      }
+
+      // Wave announcements
+      for (const w of stage.waveAnnouncements) {
+        if (state.elapsed >= w.at && !state.announcedWaves.has(w.at)) {
+          state.announcedWaves.add(w.at);
+          showWaveToast(w.text);
+        }
+      }
+
+      // Spawn enemies
+      const phase = getCurrentPhase(stage, state.elapsed);
+      spawnTimer -= dt;
+      if (spawnTimer <= 0 && enemies.length < phase.maxAlive && state.timeLeft > 2.2) {
+        spawnEnemy();
+        spawnTimer = phase.interval * (0.82 + Math.random() * 0.36);
+      }
+
+      // Update enemies
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const enemy = enemies[i];
+        if (!enemy.alive) {
+          enemies.splice(i, 1);
+          continue;
+        }
+        enemy.aheadDist -= enemy.cfg.speed * dt;
+        updateEnemyTransform(enemy, dt);
+
+        // Reached the boat!
+        if (enemy.aheadDist <= 2.2) {
+          enemy.alive = false;
+          dynamicGroup.remove(enemy.sprite);
+          enemy.sprite.material.dispose();
+          enemies.splice(i, 1);
+          damagePlayer();
+        }
+      }
+
+      // Update holy water droplets
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const p = projectiles[i];
+        p.t += dt / p.duration;
+        if (p.t < 0) {
+          p.sprite.visible = false;
+          continue;
+        }
+        p.sprite.visible = true;
+        if (p.t >= 1) {
+          dynamicGroup.remove(p.sprite);
+          projectiles.splice(i, 1);
+          continue;
+        }
+        p.sprite.position.lerpVectors(p.start, p.end, p.t);
+        // Gentle water arc
+        p.sprite.position.y += Math.sin(p.t * Math.PI) * 0.85;
+      }
+
+      // Update lotus & golden light particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.age += dt;
+        if (pt.age >= pt.life) {
+          dynamicGroup.remove(pt.sprite);
+          pt.sprite.material.dispose();
+          particles.splice(i, 1);
+          continue;
+        }
+        const k = pt.age / pt.life;
+        pt.sprite.position.addScaledVector(pt.vel, dt);
+        pt.vel.y -= (pt.isLotus ? 1.5 : 3.2) * dt;
+        pt.sprite.material.opacity = 1 - k * k;
+        const sc = pt.baseScale * (pt.isLotus ? (1 + k * 0.45) : (1 - k * 0.5));
+        pt.sprite.scale.set(sc, sc, 1);
+      }
+
+      // Stage Clear check
+      if (state.timeLeft <= 0 && state.lives > 0) {
+        endRun(true);
+      } else {
+        updateTimerHud();
+      }
+    }
+
+    // =========================================================================
+    // 9. UI & HUD RENDERING (Thai Language)
+    // =========================================================================
+    const HEART_SVG = `<svg class="heart-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff5874" stroke="#fff0f3" stroke-width="1.3" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
+    const SOUND_ON_SVG = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>`;
+    const SOUND_OFF_SVG = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>`;
+
+    function initHearts() {
+      heartsRowEl.innerHTML = '';
+      for (let i = 0; i < MAX_LIVES; i++) {
+        heartsRowEl.insertAdjacentHTML('beforeend', HEART_SVG);
+      }
+    }
+
+    function updateMuteButtons() {
+      const icon = audio.muted ? SOUND_OFF_SVG : SOUND_ON_SVG;
+      const label = audio.muted ? 'เปิดเสียง' : 'ปิดเสียง';
+      hudMuteBtnEl.innerHTML = icon;
+      titleMuteBtnEl.innerHTML = icon;
+      hudMuteBtnEl.setAttribute('aria-label', label);
+      titleMuteBtnEl.setAttribute('aria-label', label);
+    }
+
+    function renderStagePicker() {
+      stagePickerEl.innerHTML = '';
+      STAGES.forEach((stg, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'stage-chip' + (idx === selectedStageIndex ? ' active' : '');
+        btn.textContent = stg.shortLabel;
+        btn.setAttribute('role', 'radio');
+        btn.setAttribute('aria-checked', idx === selectedStageIndex ? 'true' : 'false');
+        btn.addEventListener('click', () => {
+          audio.unlock();
+          audio.playClick();
+          selectStage(idx);
+        });
+        stagePickerEl.appendChild(btn);
+      });
+    }
+
+    function selectStage(idx) {
+      selectedStageIndex = THREE.MathUtils.clamp(idx, 0, STAGES.length - 1);
+      state.stageIndex = selectedStageIndex;
+      state.stageName = STAGES[selectedStageIndex].name;
+      renderStagePicker();
+      buildStageWorld(STAGES[selectedStageIndex]);
+      state.boatDistance = 8;
+    }
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.ceil(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    function updateTimerHud() {
+      const stage = getStage();
+      hudTimerEl.textContent = formatTime(state.timeLeft);
+      const pct = THREE.MathUtils.clamp((state.timeLeft / stage.duration) * 100, 0, 100);
+      hudTimerBarEl.style.width = `${pct}%`;
+    }
+
+    function updateHud() {
+      hudScoreEl.textContent = state.score.toLocaleString('th-TH');
+      hudStageNameEl.textContent = getStage().name;
+      updateTimerHud();
+
+      const icons = heartsRowEl.querySelectorAll('.heart-icon');
+      icons.forEach((ic, idx) => {
+        ic.classList.toggle('lost', idx >= state.lives);
+      });
+
+      if (state.combo >= 2 && state.screen === 'playing') {
+        comboBannerEl.textContent = `คอมโบ x${state.combo}!`;
+        comboBannerEl.classList.add('show');
+      } else {
+        comboBannerEl.classList.remove('show');
+      }
+    }
+
+    function startGame(stageIdx = selectedStageIndex) {
+      audio.unlock();
+      audio.playClick();
+      clearDynamicEntities();
+
+      selectedStageIndex = THREE.MathUtils.clamp(stageIdx, 0, STAGES.length - 1);
+      const stage = STAGES[selectedStageIndex];
+      buildStageWorld(stage);
+
+      state.screen = 'playing';
+      state.score = 0;
+      state.lives = MAX_LIVES;
+      state.stageIndex = selectedStageIndex;
+      state.stageName = stage.name;
+      state.elapsed = 0;
+      state.timeLeft = stage.duration;
+      state.enemiesDefeated = 0;
+      state.combo = 0;
+      state.maxCombo = 0;
+      state.comboTimer = 0;
+      state.boatDistance = 8;
+      state.paused = false;
+      state.hurtCooldown = 0;
+      state.shakeIntensity = 0;
+      state.fireCooldown = 0;
+      state.pointerDown = false;
+      state.announcedWaves.clear();
+      spawnTimer = 0.6;
+
+      // Spawn 2 initial welcoming enemies ahead so the action begins immediately
+      spawnEnemy('ghost');
+      spawnEnemy('bat');
+
+      startOverlayEl.classList.add('hidden');
+      endOverlayEl.classList.add('hidden');
+      hudEl.classList.add('visible');
+      reticleEl.classList.add('visible');
+
+      updateHud();
+      audio.startBgm();
+      showWaveToast(`${stage.name} — เริ่มสาดน้ำมนต์!`);
+    }
+
+    function endRun(isVictory) {
+      state.screen = isVictory ? 'victory' : 'gameover';
+      state.pointerDown = false;
+      audio.stopBgm();
+
+      if (isVictory) {
+        const heartBonus = state.lives * 200;
+        state.score += heartBonus;
+        audio.playStageClear();
+      } else {
+        audio.playGameOver();
+      }
+
+      if (state.score > highScore) {
+        highScore = state.score;
+        try {
+          localStorage.setItem('holyWaterBoat_highscore', String(highScore));
+        } catch (_) {}
+      }
+
+      hudEl.classList.remove('visible');
+      reticleEl.classList.remove('visible');
+
+      endTitleEl.textContent = isVictory ? 'ผ่านด่านสำเร็จ!' : 'เรืออัปปางแล้ว!';
+      endSubtitleEl.textContent = isVictory
+        ? `อนุโมทนาสาธุ! โบนัสหัวใจคงเหลือ +${(state.lives * 200).toLocaleString('th-TH')} แต้มบุญ`
+        : 'วิญญาณเข้าประชิดเรือมากเกินไป ลองสาดน้ำมนต์อีกครั้งนะ!';
+
+      endScoreEl.textContent = state.score.toLocaleString('th-TH');
+      endDefeatedEl.textContent = state.enemiesDefeated.toLocaleString('th-TH');
+      endComboEl.textContent = `x${state.maxCombo}`;
+      endHighscoreEl.textContent = highScore.toLocaleString('th-TH');
+      titleHighscoreEl.textContent = `สถิติแต้มบุญสูงสุด: ${highScore.toLocaleString('th-TH')}`;
+
+      const hasNextStage = isVictory && state.stageIndex < STAGES.length - 1;
+      nextStageBtnEl.style.display = hasNextStage ? 'block' : 'none';
+      replayBtnEl.className = hasNextStage ? 'btn-secondary' : 'btn-primary';
+
+      endOverlayEl.classList.remove('hidden');
+    }
+
+    function returnToTitle() {
+      audio.unlock();
+      audio.playClick();
+      audio.stopBgm();
+      clearDynamicEntities();
+      state.screen = 'title';
+      state.pointerDown = false;
+      hudEl.classList.remove('visible');
+      reticleEl.classList.remove('visible');
+      endOverlayEl.classList.add('hidden');
+      startOverlayEl.classList.remove('hidden');
+      renderStagePicker();
+    }
+
+    // =========================================================================
+    // 10. INPUT, RESIZE, CONTEXT LOSS & MAIN LOOP
+    // =========================================================================
+    function updatePointerFromEvent(e) {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      state.pointerNdc.x = (x / rect.width) * 2 - 1;
+      state.pointerNdc.y = -(y / rect.height) * 2 + 1;
+      reticleEl.style.left = `${e.clientX}px`;
+      reticleEl.style.top = `${e.clientY}px`;
+    }
+
+    canvas.addEventListener('pointermove', (e) => {
+      updatePointerFromEvent(e);
+    });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (state.screen !== 'playing' || state.paused) return;
+      e.preventDefault();
+      updatePointerFromEvent(e);
+      state.pointerDown = true;
+      state.fireCooldown = 0.20;
+      fireHolyWater(state.pointerNdc.x, state.pointerNdc.y, e.clientX, e.clientY);
+    });
+
+    window.addEventListener('pointerup', () => {
+      state.pointerDown = false;
+    });
+    window.addEventListener('pointercancel', () => {
+      state.pointerDown = false;
+    });
+
+    // Keyboard shortcuts (Space/Enter to start or shoot, M to mute)
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyM') {
+        audio.toggleMute();
+        updateMuteButtons();
+      } else if (e.code === 'Space' || e.code === 'Enter') {
+        if (state.screen === 'title') {
+          e.preventDefault();
+          startGame(selectedStageIndex);
+        } else if (state.screen === 'playing') {
+          e.preventDefault();
+          fireHolyWater(state.pointerNdc.x, state.pointerNdc.y);
+        }
+      }
+    });
+
+    // UI button bindings
+    startBtnEl.addEventListener('click', () => startGame(selectedStageIndex));
+    replayBtnEl.addEventListener('click', () => startGame(state.stageIndex));
+    nextStageBtnEl.addEventListener('click', () => startGame(state.stageIndex + 1));
+    menuBtnEl.addEventListener('click', () => returnToTitle());
+
+    hudMuteBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      audio.toggleMute();
+      updateMuteButtons();
+    });
+    titleMuteBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      audio.toggleMute();
+      updateMuteButtons();
+    });
+
+    // Device-aware control hint
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+      controlHintEl.textContent = 'แตะหน้าจอตรงผีน้อยหรือค้างคาวเพื่อสาดสายน้ำมนต์สีทอง';
+    }
+
+    // Responsive resize
+    function handleResize() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
+      // Slightly wider FOV on portrait phones so canal width stays generously visible
+      camera.fov = h > w ? 72 : 60;
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h, false);
+    }
+    window.addEventListener('resize', handleResize);
+
+    // WebGL context resilience
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      state.paused = true;
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      state.paused = false;
+      handleResize();
+    });
+
+    // Expose deterministic handle for automated verification & debugging
+    window.game = {
+      get state() {
+        return {
+          screen: state.screen === 'victory' ? 'gameover' : state.screen,
+          outcome: state.screen,
+          score: state.score,
+          lives: state.lives,
+          maxLives: state.maxLives,
+          stageIndex: state.stageIndex,
+          stageName: state.stageName,
+          timeLeft: Number(state.timeLeft.toFixed(2)),
+          enemiesDefeated: state.enemiesDefeated,
+          activeEnemies: enemies.length,
+          combo: state.combo,
+          muted: audio.muted,
+          player: { ...state.player },
+        };
+      },
+      sim(seconds) {
+        const dt = 1 / 60;
+        const steps = Math.max(1, Math.round(seconds / dt));
+        for (let i = 0; i < steps; i++) {
+          stepSimulation(dt);
+        }
+      },
+      pause() {
+        state.paused = true;
+      },
+      resume() {
+        state.paused = false;
+      },
+      startGame(stageIdx = 0) {
+        startGame(stageIdx);
+      },
+      fireAt(ndcX = 0, ndcY = 0) {
+        fireHolyWater(ndcX, ndcY);
+      },
+    };
+
+    // Bootstrap
+    initHearts();
+    updateMuteButtons();
+    titleHighscoreEl.textContent = `สถิติแต้มบุญสูงสุด: ${highScore.toLocaleString('th-TH')}`;
+    renderStagePicker();
+    buildStageWorld(STAGES[0]);
+    handleResize();
+
+    const timer = new THREE.Timer();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      timer.update(now);
+      const dt = Math.min(timer.getDelta(), 0.05);
+      stepSimulation(dt);
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
